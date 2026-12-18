@@ -20,9 +20,11 @@ solutions.
 - [x] Forward evaluation, `evaluate(input1, input2) -> rule` (`engine.py`)
 - [x] Tests: full decision table, and `cudaq.adjoint(apply_rules, q)` returns
       the flags to `|0>` for all 16 input states
-- [x] Helpers to read a state at the Phase 1 checkpoints (`statevector.py`)
+- [x] Helpers to read a state or a kernel's results at the Phase 1
+      checkpoints, on a state-vector or a density-matrix simulator
+      (`statevector.py`)
 - [x] Phase 1 acceptance tests (`tests/test_grover.py`), skipped until
-      `grover.py` provides the functions they call
+      `grover.py` provides the kernel and the function they call
 - [ ] Phase 1: Grover reverse search
 - [ ] Phase 2: cost accounting against classical approaches
 - [ ] Phase 3: noise and real hardware
@@ -50,19 +52,26 @@ To stay in one order, read a state with the helpers in
 ```python
 state = cudaq.get_state(my_kernel)
 input_amplitudes(state)     # {"0000": (0.25+0j), "0001": ...}, the 16 input states
-input_probabilities(state)  # the same, as probabilities
+input_probabilities(state)  # probability of each input, summed over the other qubits
 leaked_probability(state)   # probability that a flag or ancilla is not 0
+
+input_distribution(my_kernel, *args)              # exact, from get_state
+input_distribution(my_kernel, *args, shots=1000)  # estimated, from sample
 ```
 
 "Nothing above index 15" in a checkpoint is `leaked_probability(state) == 0`.
 Do not call `get_state` on a kernel that measures: the `mz` runs too, and you
-get back one collapsed basis state, a different one on each call. Keep the
-measurement out of the kernel you inspect, for example behind a `bool`
-argument, which `cudaq.sample` and `cudaq.get_state` both accept.
+get back one collapsed basis state, a different one on each call.
+
+The helpers also read a density matrix (the `density-matrix-cpu` target, used
+for noise). A density matrix has probabilities but no signed amplitudes, so
+`input_amplitudes` refuses it. `input_distribution` with `shots` works on any
+target, real hardware included, so the same call compares an ideal, a noisy
+and a hardware run.
 
 ## Phase 1: Grover reverse search
 
-**Goal:** `find_inputs(rule) -> list[tuple[Value, Value]]`, returning every
+**Goal:** `find_inputs(rule)`, returning the set of every
 valid input pair that hits `rule`, found with Grover's algorithm and verified
 classically. Suggested home: `src/qengine/grover.py`, tests in
 `tests/test_grover.py`.
@@ -145,8 +154,10 @@ verified candidates.
 
 ### 1.6 Readout and verification
 
-1. Sample the input register only (`mz(q[0:4])`) with a modest number of
-   shots per k.
+1. Sample `grover_circuit` with a modest number of shots per k. A kernel
+   with no `mz` has every qubit measured by `cudaq.sample`; the first 4
+   characters of each bitstring are the inputs.
+   `input_distribution(grover_circuit, rule, k, shots=n)` does this for you.
 2. `decode` each bitstring and drop invalid ones (`None`).
 3. Check each candidate with `evaluate` and keep it only if it hits the
    target rule. Checking is cheap, which is the premise of Grover.
@@ -166,30 +177,41 @@ Expected results (sample bitstring order, q0 first):
 
 These tests are already written in `tests/test_grover.py`. They are skipped
 while `src/qengine/grover.py` does not exist, and each group starts to run
-when the function it calls exists. They assume two plain Python functions
-and nothing about the kernels behind them. The names are a proposal: rename
-them in the test file if you prefer others.
+when the name it needs exists. If `grover.py` exists but fails to import,
+the whole test run stops with the import error instead of skipping. The names are a proposal: rename them in
+the test file if you prefer others.
 
-| Function | Contract |
+| Name | Contract |
 |---|---|
-| `grover_state(rule, iterations) -> cudaq.State` | the state after the preparation and `iterations` rounds of oracle + diffusion, with no measurement |
-| `find_inputs(rule) -> list[tuple[Value, Value]]` | every valid input pair that hits `rule` |
+| `grover_circuit(rule: int, iterations: int)` | a CUDA-Q kernel: the preparation, then `iterations` rounds of oracle + diffusion. No measurement. Inputs on q0-q3; every other qubit back at `\|0>` at the end |
+| `find_inputs(rule, *, shots=..., seed=None)` | the set of every valid input pair that hits `rule`; `seed` makes the sampling reproducible |
 
-- **Always the same result** (`grover_state`, no sampling): with 0 iterations
-  every input has probability 1/16. For every rule and k = 1 to 4 the
-  probability on the valid matches is `sin²((2k+1)·θ)`, shared equally. So
-  rule 3 with k = 3 has at least 0.96 on `0010`, and rule 1 with k = 2 has
+The interface is the circuit, not its state, because later phases need the
+circuit: Phase 2 counts its gates, and Phase 3 runs it with noise and on
+hardware, where there is no state to read.
+
+- **Kernel:** `grover_circuit` is a CUDA-Q kernel, `cudaq.estimate_resources`
+  can count it with at least 9 qubits, and it does not measure.
+- **Always the same result** (`grover_circuit`, no sampling): with 0
+  iterations every input has probability 1/16. For every rule and k = 1 to 4
+  the probability on the valid matches is `sin²((2k+1)·θ)`, shared equally.
+  So rule 3 with k = 3 has at least 0.96 on `0010`, and rule 1 with k = 2 has
   about 0.945 split between `1010` and `0110`.
-- **Uncompute** (`grover_state`): for every rule and k, no probability above
-  state-vector index 15.
-- **Validity** (`grover_state`): after one iteration no invalid encoding has
-  more than its starting probability of 1/16.
-- **End to end** (`find_inputs`): returns the table above for every rule, with
-  no duplicates, and every returned pair hits the rule when checked with
-  `evaluate`. This one samples, so use enough shots that missing a match is
-  negligible.
+- **Uncompute** (`grover_circuit`): for every rule and k, no probability above
+  state-vector index 15. Any extra qubit counts, not only the rule flags.
+- **Validity** (`grover_circuit`): after one iteration every invalid encoding
+  has less than its starting probability of 1/16.
+- **End to end** (`find_inputs`): returns a set equal to the table above for
+  every rule, and every returned pair hits the rule when checked with
+  `evaluate`. The tests pass `shots=20` and a fixed `seed`. They check the
+  answer only, so they cannot tell whether Grover was used; the
+  `grover_circuit` tests cover that part.
 
-`grover_state` can be written as soon as step 1.4 works, so the state tests
+How many shots is enough: with the k = 1, 2, 3 schedule from 1.5 and S shots
+per k, the chance of missing one of the 9 matches is about 1e-2 for S = 5,
+2e-5 for S = 10 and 3e-11 for S = 20.
+
+`grover_circuit` can be written as soon as step 1.4 works, so the state tests
 give feedback before `find_inputs` exists.
 
 ## Phase 2: cost accounting
@@ -201,8 +223,9 @@ Answer the README question with numbers, not intuition.
   N to find all of them. A trie or a precomputed reverse index answers in
   roughly constant time after building it once.
 - **Gates:** count what one oracle call costs once multi-controlled gates are
-  decomposed for hardware. `cudaq.estimate_resources` and `cudaq.translate`
-  (for example to OpenQASM) are the starting points.
+  decomposed for hardware. `cudaq.estimate_resources(grover_circuit, rule, k)`
+  is the starting point. `cudaq.translate` (for example to OpenQASM) needs the
+  arguments fixed first with `cudaq.synthesize`.
 - **Comparison:** at N = 16 the answer will clearly favour classical. The
   useful output is the crossover reasoning: how N, M, oracle depth and
   hardware speed would have to scale for Grover to win.
@@ -211,6 +234,8 @@ Answer the README question with numbers, not intuition.
 
 - Add a CUDA-Q noise model (e.g. depolarizing noise on two-qubit gates) and
   measure how the success probabilities from 1.5 degrade.
+  `input_distribution` reads the noisy runs the same way as the ideal ones:
+  exactly on `density-matrix-cpu`, or from samples with `shots`.
 - Run the same kernel through `cudaq-ibm-backend`: first its local noisy
   simulation, then a real IBM device (this uses QPU minutes). Multi-controlled
   gates expand into many CNOTs, so expect the oracle depth to dominate.

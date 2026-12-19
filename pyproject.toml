@@ -9,11 +9,13 @@ description = "Can a rules engine benefit from quantum computing? A CUDA-Q exper
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-requires-python = ">=3.11,<3.15"  # CUDA-Q 0.16 ships wheels for 3.11-3.14 only
-dependencies = ["cudaq>=0.16,<0.17"]
+requires-python = ">=3.11,<3.15"  # CUDA-Q 0.17 ships wheels for 3.11-3.14 only
+dependencies = ["cudaq>=0.17,<0.18"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+# Run on IBM Quantum hardware: adds the CUDA-Q target "ibm". Linux wheels only.
+ibm = ["qasm3-qpu-bridge>=0.2,<0.3; sys_platform == 'linux'"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

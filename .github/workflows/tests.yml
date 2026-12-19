@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest and the newest Python that CUDA-Q 0.16 has wheels for.
+        # The oldest and the newest Python that CUDA-Q 0.17 has wheels for.
         python-version: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@v7
@@ -34,7 +34,6 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install qengine with its test dependencies
         run: pip install -e ".[test]"
-      # -rs lists skipped tests with the reason, so it is visible in the log
-      # which Phase 1 tests are still waiting for grover.py.
+      # -rs lists any skipped test with its reason in the log.
       - name: Run the tests
         run: pytest -q -rs

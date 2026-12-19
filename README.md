@@ -41,16 +41,17 @@ exclude it. CUDA-Q bitstrings list **qubit 0 first**.
 |---|---|
 | `src/qengine/encoding.py` | input values to qubits and back |
 | `src/qengine/rules.py` | the rule circuit (`apply_rules` kernel) |
-| `src/qengine/engine.py` | forward evaluation: input pair to rule id |
+| `src/qengine/engine.py` | forward evaluation: input pair to rule id, on the circuit or in plain Python |
+| `src/qengine/grover.py` | Phase 1: Grover's search for the inputs that hit a rule (`find_inputs`) |
 | `src/qengine/statevector.py` | read a simulated state, or a kernel's results, in `sample` bit order |
-| `tests/` | the full decision table, an uncompute check, and the Phase 1 acceptance tests (skipped until `grover.py` exists) |
+| `tests/` | the full decision table, an uncompute check, and the Phase 1 acceptance tests |
 | `docs/` | the [implementation plan](docs/implementation-plan.md) |
 | `.github/workflows/tests.yml` | CI: runs the tests on every pull request and every push to `main` |
 | `AGENTS.md` | instructions for AI coding agents |
 
 ## Setup
 
-CUDA-Q 0.16 has wheels for Python 3.11 to 3.14, on Linux (x86_64, ARM64) and
+CUDA-Q 0.17 has wheels for Python 3.11 to 3.14, on Linux (x86_64, ARM64) and
 macOS on Apple silicon (CPU simulation only).
 
 ```bash
@@ -65,6 +66,39 @@ from qengine import evaluate
 
 evaluate("A", None)  # 2
 ```
+
+The reverse question, with Grover's algorithm:
+
+```python
+from qengine import find_inputs
+
+find_inputs(2)  # frozenset({('A', None), ('A', 'B')})
+```
+
+## Run on IBM Quantum hardware
+
+[qasm3-qpu-bridge](https://github.com/brunopacheco1/qasm3-qpu-bridge) adds an `ibm`
+target to CUDA-Q (Linux only; on a Mac, use a Linux container):
+
+```bash
+pip install -e '.[ibm]'
+export IBM_QUANTUM_API_KEY=...   # never in code or commits
+export IBM_QUANTUM_CRN=crn:v1:...
+```
+
+```python
+import cudaq
+from qengine import find_inputs
+
+cudaq.set_target("ibm", backend="ibm_fez")
+find_inputs(3, shots=100)  # 3 jobs: this spends QPU time
+```
+
+Each `cudaq.sample` is one IBM job, and `find_inputs` samples once per iteration count
+(k = 1, 2, 3); candidates are checked classically, with no further jobs. IBM accepts 5
+jobs per minute and the bridge does not retry, so wait about a minute between calls.
+Expect noise: the oracle's multi-controlled gates become many two-qubit gates on the
+chip.
 
 ## License
 

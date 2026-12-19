@@ -17,15 +17,18 @@ solutions.
 
 - [x] Rule set as a CUDA-Q kernel, `apply_rules` (`src/qengine/rules.py`)
 - [x] Input encoding and decoding, invalid `11` encodings detected (`encoding.py`)
-- [x] Forward evaluation, `evaluate(input1, input2) -> rule` (`engine.py`)
+- [x] Forward evaluation, `evaluate(input1, input2) -> rule` (`engine.py`),
+      and `classical_rule`, the same rules in plain Python, checked against it
 - [x] Tests: full decision table, and `cudaq.adjoint(apply_rules, q)` returns
       the flags to `|0>` for all 16 input states
 - [x] Helpers to read a state or a kernel's results at the Phase 1
       checkpoints, on a state-vector or a density-matrix simulator
       (`statevector.py`)
-- [x] Phase 1 acceptance tests (`tests/test_grover.py`), skipped until
-      `grover.py` provides the kernel and the function they call
-- [ ] Phase 1: Grover reverse search
+- [x] Phase 1 acceptance tests (`tests/test_grover.py`)
+- [x] Phase 1: Grover reverse search (`grover.py`): `grover_circuit`,
+      `grover_search` and `find_inputs`, checked on the simulators and,
+      through `qasm3-qpu-bridge`, on its fake IBM server
+- [x] CUDA-Q 0.17, the version `qasm3-qpu-bridge` needs
 - [ ] Phase 2: cost accounting against classical approaches
 - [ ] Phase 3: noise and real hardware
 - [ ] Phase 4: generated circuits for larger rule sets
@@ -154,13 +157,16 @@ verified candidates.
 
 ### 1.6 Readout and verification
 
-1. Sample `grover_circuit` with a modest number of shots per k. A kernel
-   with no `mz` has every qubit measured by `cudaq.sample`; the first 4
-   characters of each bitstring are the inputs.
-   `input_distribution(grover_circuit, rule, k, shots=n)` does this for you.
+1. Sample `grover_search` with a modest number of shots per k. It is
+   `grover_circuit` plus `mz(q[0:4])`, so each bitstring is the 4 inputs,
+   qubit 0 first. On a simulator, sampling `grover_circuit` also works: with
+   no `mz` every qubit is measured, and the first 4 characters are the inputs.
 2. `decode` each bitstring and drop invalid ones (`None`).
-3. Check each candidate with `evaluate` and keep it only if it hits the
-   target rule. Checking is cheap, which is the premise of Grover.
+3. Check each candidate with `classical_rule` and keep it only if it hits the
+   target rule. Checking is cheap, which is the premise of Grover. Do not
+   check with `evaluate`: it runs the rule circuit on the current target, so
+   on hardware every check would be another paid job, and a noisy answer
+   could not be trusted.
 4. Return the distinct verified pairs.
 
 ### 1.7 Tests
@@ -175,16 +181,15 @@ Expected results (sample bitstring order, q0 first):
 | 4 | (None, B), (B, B) | `0001`, `0101` |
 | 5 | (None, None), (B, None) | `0000`, `0100` |
 
-These tests are already written in `tests/test_grover.py`. They are skipped
-while `src/qengine/grover.py` does not exist, and each group starts to run
-when the name it needs exists. If `grover.py` exists but fails to import,
-the whole test run stops with the import error instead of skipping. The names are a proposal: rename them in
-the test file if you prefer others.
+The tests are in `tests/test_grover.py` and run against
+`src/qengine/grover.py`. If `grover.py` fails to import, the whole test run
+stops with the import error instead of skipping.
 
 | Name | Contract |
 |---|---|
 | `grover_circuit(rule: int, iterations: int)` | a CUDA-Q kernel: the preparation, then `iterations` rounds of oracle + diffusion. No measurement. Inputs on q0-q3; every other qubit back at `\|0>` at the end |
-| `find_inputs(rule, *, shots=..., seed=None)` | the set of every valid input pair that hits `rule`; `seed` makes the sampling reproducible |
+| `grover_search(rule: int, iterations: int)` | the same circuit with `mz(q[0:4])`: the kernel to sample on hardware |
+| `find_inputs(rule, *, shots=..., seed=None)` | the set of every valid input pair that hits `rule`; one `cudaq.sample` per k, candidates checked classically; `seed` makes the sampling reproducible on a simulator |
 
 The interface is the circuit, not its state, because later phases need the
 circuit: Phase 2 counts its gates, and Phase 3 runs it with noise and on
@@ -224,8 +229,10 @@ Answer the README question with numbers, not intuition.
   roughly constant time after building it once.
 - **Gates:** count what one oracle call costs once multi-controlled gates are
   decomposed for hardware. `cudaq.estimate_resources(grover_circuit, rule, k)`
-  is the starting point. `cudaq.translate` (for example to OpenQASM) needs the
-  arguments fixed first with `cudaq.synthesize`.
+  is the starting point. `cudaq.translate(grover_search, rule, k, format="qir")`
+  works. OpenQASM export does not yet: it needs `cudaq.synthesize` first, and
+  `synthesize` fails for kernels that call other kernels, which all of ours
+  do (CUDA-Q 0.16 and 0.17).
 - **Comparison:** at N = 16 the answer will clearly favour classical. The
   useful output is the crossover reasoning: how N, M, oracle depth and
   hardware speed would have to scale for Grover to win.
@@ -236,9 +243,13 @@ Answer the README question with numbers, not intuition.
   measure how the success probabilities from 1.5 degrade.
   `input_distribution` reads the noisy runs the same way as the ideal ones:
   exactly on `density-matrix-cpu`, or from samples with `shots`.
-- Run the same kernel through `cudaq-ibm-backend`: first its local noisy
-  simulation, then a real IBM device (this uses QPU minutes). Multi-controlled
-  gates expand into many CNOTs, so expect the oracle depth to dominate.
+- Run the same kernel on IBM hardware through
+  [qasm3-qpu-bridge](https://github.com/brunopacheco1/qasm3-qpu-bridge)
+  (`pip install -e ".[ibm]"`, then `cudaq.set_target("ibm", backend=...)`).
+  Sample `grover_search`, which measures the inputs. Its fake IBM server
+  already runs `find_inputs` correctly for every rule (no noise, no QPU time);
+  a real device uses QPU minutes. Multi-controlled gates expand into many
+  two-qubit gates, so expect the oracle depth to dominate the noise.
 
 ## Phase 4: larger rule sets
 

@@ -3,7 +3,7 @@
 These helpers are for the checkpoints and tests in docs/implementation-plan.md.
 A Grover step is correct when the 16 input states have the expected
 probabilities *and* every other qubit (rule flags, ancillas) is back at |0>.
-Both are easy to misread by hand, because CUDA-Q 0.16 exposes a state in three
+Both are easy to misread by hand, because CUDA-Q 0.17 exposes a state in three
 different orders:
 
     state.amplitude("0010...")  qubit 0 first, like sample bitstrings

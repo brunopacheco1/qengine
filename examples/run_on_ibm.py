@@ -1,10 +1,12 @@
 """Run one Grover search on IBM hardware and compare it with the ideal result.
 
-Needs Linux (on a Mac, a Linux container), `pip install -e ".[ibm]"` and the
-two variables qasm3-qpu-bridge reads (never put them in code or commits):
+Needs Linux (on a Mac, a Linux container: see the README),
+`pip install -e ".[ibm]"` and the two variables qasm3-qpu-bridge reads, either
+exported or in a `.env` file at the repository root (git-ignored; never put
+them in code or commits):
 
-    export IBM_QUANTUM_API_KEY=...
-    export IBM_QUANTUM_CRN=crn:v1:...
+    IBM_QUANTUM_API_KEY=...
+    IBM_QUANTUM_CRN=crn:v1:...
 
     python examples/run_on_ibm.py --rule 3 --iterations 1 --shots 1000
 
@@ -20,12 +22,35 @@ interesting number is how far the matches rise above that.
 
 import argparse
 import os
+import sys
+from pathlib import Path
 
 import cudaq
 
 from qengine import classical_rule, decode, input_distribution
 from qengine.grover import grover_circuit, grover_search
 from qengine.statevector import INPUT_BITSTRINGS
+
+
+CREDENTIALS = ("IBM_QUANTUM_API_KEY", "IBM_QUANTUM_CRN")
+
+
+def load_dotenv(path: Path) -> None:
+    """Set the IBM variables from a `.env` file, unless they are already set.
+
+    Accepts `KEY=value`, `export KEY=value` and quoted values. Only the two
+    IBM variables are read, and their values are never printed.
+    """
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.removeprefix("export ").split("=", 1)
+        key, value = key.strip(), value.strip().strip("\"'")
+        if key in CREDENTIALS:
+            os.environ.setdefault(key, value)
 
 
 def main() -> None:
@@ -43,8 +68,18 @@ def main() -> None:
     # The ideal answer, exact, on the local simulator (no job).
     ideal = input_distribution(grover_circuit, args.rule, args.iterations)
 
+    if not any(target.name == "ibm" for target in cudaq.get_targets()):
+        sys.exit("The CUDA-Q target 'ibm' is missing. It comes from qasm3-qpu-bridge, which "
+                 "installs on Linux only: on a Mac, run this in a Linux container (see the "
+                 "README), after pip install -e '.[ibm]'.")
+
     target = {"backend": args.backend}
-    if args.fake:
+    if not args.fake:
+        load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+        missing = [name for name in CREDENTIALS if not os.environ.get(name)]
+        if missing:
+            sys.exit(f"Missing {', '.join(missing)}: export them or put them in .env.")
+    else:
         os.environ.setdefault("IBM_QUANTUM_API_KEY", "test-key")
         os.environ.setdefault("IBM_QUANTUM_CRN", "test-crn")
         target |= {"url": f"{args.fake}/api", "iam_url": f"{args.fake}/identity/token"}

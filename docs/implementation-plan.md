@@ -10,6 +10,12 @@ asks **which inputs hit a given rule?**, a search problem that Grover's
 algorithm addresses, and then measures what that costs compared to classical
 approaches.
 
+The scope is a general engine: any small first-match decision table,
+declared as data, compiled to a circuit, searched with Grover on simulators
+and on real IBM hardware through
+[qasm3-qpu-bridge](https://github.com/brunopacheco1/qasm3-qpu-bridge). Today
+one table is hand-written; Phase 4 makes the engine general.
+
 The algorithm steps below are written as guidance with checkpoints, not as
 solutions.
 
@@ -29,6 +35,10 @@ solutions.
       `grover_search` and `find_inputs`, checked on the simulators and,
       through `qasm3-qpu-bridge`, on its fake IBM server
 - [x] CUDA-Q 0.17, the version `qasm3-qpu-bridge` needs
+- [x] `examples/run_on_ibm.py`: one Grover job on IBM, compared with the ideal
+      result (tried on the bridge's fake server; one iteration is about 650
+      two-qubit gates on `ibm_fez`)
+- [ ] First real-QPU result (Bruno runs it: it spends QPU time)
 - [ ] Phase 2: cost accounting against classical approaches
 - [ ] Phase 3: noise and real hardware
 - [ ] Phase 4: generated circuits for larger rule sets
@@ -253,10 +263,29 @@ Answer the README question with numbers, not intuition.
 
 ## Phase 4: larger rule sets
 
+This is the goal of the project's scope: a general decision-table engine.
 Hand-writing `apply_rules` doesn't scale. Generate the circuit from a
 declarative rule definition (inputs, allowed values, ordered conditions)
 so that N can grow and the Phase 2 comparison can be repeated at sizes where
 it starts to mean something.
+
+Today the table is hard-coded in five places, and all of them must come from
+the one definition:
+
+- the rule circuit (`rules.py`, `apply_rules`);
+- the plain-Python rules (`engine.py`, `classical_rule`); a generated circuit
+  and a generated `classical_rule` must agree on every input, which is the
+  natural test;
+- the input encoding (`encoding.py`: 2 inputs, 3 values, one-hot bits);
+- the qubit counts (`qvector(9)`, `q[0:4]`, `INPUT_QUBITS`, `RULE_COUNT`);
+- the Grover oracle's validity trick and the diffusion, both built for
+  exactly 4 input qubits (`grover.py`).
+
+Two ways to generate a circuit in CUDA-Q: the kernel builder
+(`cudaq.make_kernel`), or one fixed kernel that loops over the table passed
+as `list[int]` arguments. Either way, watch the hardware cost: the current
+table already needs about 650 two-qubit gates per Grover iteration on
+`ibm_fez`, and larger tables need more qubits and deeper circuits.
 
 ## Out of scope
 

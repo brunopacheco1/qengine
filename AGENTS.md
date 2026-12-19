@@ -6,10 +6,11 @@ Instructions for AI coding agents working in this repository. Humans: see
 ## What this is
 
 An open-source experiment, and a **learning project** for its owner, Bruno: can a rules
-engine do better on a quantum computer than on a trie? A small first-match rule set is
-encoded as a reversible [CUDA-Q](https://github.com/NVIDIA/cuda-quantum) circuit. Forward
-evaluation has no quantum advantage, so the project explores the reverse question (which
-inputs hit a rule?) with Grover's algorithm and compares the cost with classical approaches.
+engine do better on a quantum computer than on a trie? The scope is a general engine: a
+first-match decision table compiled to a reversible [CUDA-Q](https://github.com/NVIDIA/cuda-quantum)
+circuit, searched in reverse (which inputs hit a rule?) with Grover's algorithm on
+simulators and on IBM hardware, with the cost compared against classical approaches.
+Today one small table is hand-written; generating circuits from any table is Phase 4.
 
 - `src/qengine/encoding.py`: input values to qubits and back; detects invalid `11` encodings.
 - `src/qengine/rules.py`: the rule circuit, the `apply_rules` kernel.
@@ -19,6 +20,7 @@ inputs hit a rule?) with Grover's algorithm and compares the cost with classical
   `grover_search` (measures the inputs, for hardware) and `find_inputs(rule)`.
 - `src/qengine/statevector.py`: read a `cudaq.State` (state vector or density matrix), or a
   kernel's results, in `sample` bit order, for the plan's checkpoints.
+- `examples/run_on_ibm.py`: one Grover job on IBM hardware, compared with the ideal result.
 - `tests/`: the full decision table, the uncompute check, and `test_grover.py`, the Phase 1
   acceptance tests.
 

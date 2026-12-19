@@ -13,12 +13,14 @@ inputs hit a rule?) with Grover's algorithm and compares the cost with classical
 
 - `src/qengine/encoding.py`: input values to qubits and back; detects invalid `11` encodings.
 - `src/qengine/rules.py`: the rule circuit, the `apply_rules` kernel.
-- `src/qengine/engine.py`: forward evaluation, `evaluate(input1, input2) -> rule`.
+- `src/qengine/engine.py`: forward evaluation, `evaluate(input1, input2) -> rule` (runs the
+  circuit), and `classical_rule`, the same rules in plain Python.
+- `src/qengine/grover.py`: Phase 1, Grover's search: `grover_circuit` (no measurement),
+  `grover_search` (measures the inputs, for hardware) and `find_inputs(rule)`.
 - `src/qengine/statevector.py`: read a `cudaq.State` (state vector or density matrix), or a
   kernel's results, in `sample` bit order, for the plan's checkpoints.
 - `tests/`: the full decision table, the uncompute check, and `test_grover.py`, the Phase 1
-  acceptance tests, skipped until `src/qengine/grover.py` provides the `grover_circuit`
-  kernel and `find_inputs`.
+  acceptance tests.
 
 Status and next steps: [docs/implementation-plan.md](docs/implementation-plan.md).
 
@@ -40,7 +42,7 @@ python3.14 -m venv .venv && source .venv/bin/activate
 pip install -e ".[test]" && pytest -q
 ```
 
-Works on Linux (x86_64, ARM64) and macOS on Apple silicon (CPU simulation). CUDA-Q 0.16 has
+Works on Linux (x86_64, ARM64) and macOS on Apple silicon (CPU simulation). CUDA-Q 0.17 has
 wheels for Python 3.11 to 3.14 only, so a newer default `python3` will not install it.
 
 CI (`.github/workflows/tests.yml`) runs the same `pytest` on Linux with Python 3.11 and 3.14
@@ -49,7 +51,8 @@ for every pull request and every push to `main`.
 ## Rules
 
 - **Facts.** Check CUDA-Q behaviour by running it in the `.venv`, not from memory. The
-  project pins `cudaq>=0.16,<0.17`.
+  project pins `cudaq>=0.17,<0.18`, the CUDA-Q minor version that
+  `qasm3-qpu-bridge` (the optional `ibm` extra) is built for. Move both together.
 - **Tests.** Any change to the rule circuit keeps the decision-table and adjoint tests
   passing. If the decision table changes, update the tables in the README and the plan in
   the same change.
@@ -78,13 +81,28 @@ for every pull request and every push to `main`.
 - **Density matrices.** On `density-matrix-cpu`, `numpy.array(state)` is a 2^n × 2^n matrix
   and `state.amplitude(...)` returns a diagonal entry (a probability, not an amplitude).
   The `statevector.py` helpers handle both; `input_amplitudes` refuses a density matrix.
-- **`translate` needs fixed arguments.** For a kernel with arguments, call
-  `cudaq.synthesize(kernel, *args)` first and translate the result.
+- **`translate` needs fixed arguments.** For a kernel with arguments, OpenQASM export needs
+  `cudaq.synthesize(kernel, *args)` first, and `synthesize` fails for a kernel that calls
+  other kernels ("kernel expected 3 but was provided 2 arguments"): every qengine kernel
+  does. `format="qir"` and `cudaq.estimate_resources` work without it.
+- **`evaluate` runs on the current target.** It samples the rule circuit, so on hardware
+  each call is a paid job. For classical checks use `classical_rule`.
 - **Kernels need a source file.** `@cudaq.kernel` reads the function's source, so kernels
   piped through stdin or defined in a plain REPL fail. Put them in a `.py` file.
 - **Invalid encodings still hit rules.** `11` inputs hit rules 1, 2 and 3 (4 of them hit
   rule 2). Anything that searches all 16 input states must exclude them.
-- **Import warnings.** CUDA-Q 0.16 warns that `sample` and `observe` will change, and that
+- **Import warnings.** CUDA-Q 0.17 warns that `sample` and `observe` will change, and that
   `cudaq-logical` is in preview. pytest filters both in `pyproject.toml`.
-- **Bruno's `cudaq-ibm` container** is a CUDA-Q source build for his `cudaq-ibm-backend`
-  project, and this repository is not mounted in it. Use the `.venv` for qengine.
+- **IBM hardware** goes through Bruno's `qasm3-qpu-bridge` (until 2026-12-18 named
+  `cudaq-ibm-backend`): `pip install -e ".[ibm]"`, then `cudaq.set_target("ibm", ...)`.
+  Real hardware runs spend his QPU time, so they are his. Without spending any, the
+  bridge repository's fake IBM server (`tests/fake_ibm_server.py`, any backend name
+  but `ibm_fixed_samples`) checks a circuit against `ibm_fez`'s wiring and simulates
+  it: pass `url="http://localhost:<port>/api"` and
+  `iam_url="http://localhost:<port>/identity/token"` to `set_target`.
+- **Measure on hardware.** The bridge's README says a kernel with no `mz` and gates with
+  3 or more controls can return extra helper bits on the `ibm` target. It did not happen
+  with cudaq 0.17 on the fake server, but sample `grover_search`, which measures the 4
+  inputs, not `grover_circuit`. IBM takes 5 jobs per minute and the bridge does not retry.
+- **Bruno's `cudaq-ibm` container** is a CUDA-Q source build for the bridge, and this
+  repository is not mounted in it. Use the `.venv` for qengine.

@@ -1,7 +1,7 @@
 import cudaq
 import pytest
 
-from qengine import NUM_QUBITS, apply_rules, decode, encode, evaluate
+from qengine import NUM_QUBITS, apply_rules, classical_rule, decode, encode, evaluate
 
 # The full decision table: every valid input pair and the rule it hits.
 DECISION_TABLE = [
@@ -20,6 +20,16 @@ DECISION_TABLE = [
 @pytest.mark.parametrize(("input1", "input2", "rule"), DECISION_TABLE)
 def test_evaluate_hits_expected_rule(input1, input2, rule):
     assert evaluate(input1, input2) == rule
+
+
+@pytest.mark.parametrize(("input1", "input2", "rule"), DECISION_TABLE)
+def test_classical_rule_agrees_with_the_circuit(input1, input2, rule):
+    assert classical_rule(input1, input2) == rule == evaluate(input1, input2)
+
+
+def test_classical_rule_rejects_unknown_value():
+    with pytest.raises(ValueError):
+        classical_rule("C", None)
 
 
 @pytest.mark.parametrize(("input1", "input2", "_rule"), DECISION_TABLE)

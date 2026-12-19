@@ -1,19 +1,20 @@
 """Acceptance tests for Phase 1 (docs/implementation-plan.md, step 1.7).
 
-They are skipped until `src/qengine/grover.py` exists, and each group is
-skipped until the name it needs exists. They assume this interface (the names
-are a proposal; rename them here if you prefer others):
+They test src/qengine/grover.py through this interface:
 
     grover_circuit(rule: int, iterations: int)
         A CUDA-Q kernel: the state preparation, then `iterations` rounds of
         oracle + diffusion. It does not measure. The input qubits are q0 to q3,
         and every other qubit (rule flags, ancillas) is back at |0> at the end.
 
+    grover_search(rule: int, iterations: int)
+        The same circuit, measuring only q0 to q3: the kernel for hardware.
+
     find_inputs(rule, *, shots=..., seed=None) -> a set of (Value, Value)
         Every valid input pair that hits `rule`. `shots` is the number of
         shots per sampled circuit and `seed`, if given, seeds the sampling
-        (`cudaq.set_random_seed`). How the iterations are chosen is up to the
-        implementation.
+        (`cudaq.set_random_seed`). One `cudaq.sample` per iteration count;
+        candidates are checked classically, never on the quantum target.
 
 The state tests compare probabilities, not amplitudes, so a global phase
 (for example a diffusion that is the negative of the textbook one) is fine.
@@ -185,3 +186,59 @@ def test_find_inputs_returns_only_verified_valid_pairs(find_inputs, rule):
     # pair, so this also checks that no `11` encoding slips through.
     for input1, input2 in find_inputs(rule, shots=SHOTS, seed=SEED):
         assert evaluate(input1, input2) == rule
+
+
+@pytest.mark.parametrize(("rule", "iterations"), [(3, 3), (1, 2), (4, 1)])
+def test_grover_search_measures_only_the_inputs(rule, iterations):
+    # The kernel for hardware: it measures q0-q3 only, so every bitstring has
+    # 4 characters, and its counts follow the exact distribution.
+    search = _require("grover_search")
+    circuit = _require("grover_circuit")
+    cudaq.set_random_seed(SEED)
+    counts = cudaq.sample(search, rule, iterations, shots_count=4000)
+    assert all(len(bits) == 4 for bits in counts)
+    exact = input_distribution(circuit, rule, iterations)
+    for bits in INPUT_BITSTRINGS:
+        # Standard error is at most 0.008 at 4000 shots; 0.04 is 5 of them.
+        assert counts.count(bits) / 4000 == pytest.approx(exact[bits], abs=0.04)
+
+
+def test_find_inputs_sends_one_job_per_iteration_count(find_inputs, monkeypatch):
+    # On hardware each cudaq.sample is one paid job. Candidates must be
+    # checked classically, never by running the rule circuit again.
+    calls = []
+    real_sample = cudaq.sample
+
+    def spy(kernel, *args, **kwargs):
+        calls.append(kernel)
+        return real_sample(kernel, *args, **kwargs)
+
+    monkeypatch.setattr(cudaq, "sample", spy)
+    find_inputs(3, shots=SHOTS, seed=SEED)
+    assert calls == [_require("grover_search")] * grover.MAX_ITERATIONS
+
+
+def test_find_inputs_filters_every_wrong_candidate(find_inputs, monkeypatch):
+    # Worse than any real noise: every sample returns all 16 bitstrings, so
+    # every wrong and every invalid candidate shows up. The classical check
+    # must drop them all, without crashing and without running a circuit.
+    monkeypatch.setattr(cudaq, "sample", lambda *args, **kwargs: list(INPUT_BITSTRINGS))
+    for rule in RULES:
+        assert find_inputs(rule, shots=SHOTS, seed=SEED) == EXPECTED_INPUTS[rule]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "error"),
+    [
+        ({"rule": 0}, ValueError),
+        ({"rule": 6}, ValueError),
+        ({"rule": True}, TypeError),
+        ({"rule": 2.0}, TypeError),
+        ({"rule": 2, "shots": 0}, ValueError),
+        ({"rule": 2, "shots": -1}, ValueError),
+    ],
+)
+def test_find_inputs_rejects_bad_arguments(find_inputs, kwargs, error):
+    rule = kwargs.pop("rule")
+    with pytest.raises(error):
+        find_inputs(rule, **kwargs)

@@ -38,7 +38,8 @@ solutions.
 - [x] `examples/run_on_ibm.py`: one Grover job on IBM, compared with the ideal
       result (tried on the bridge's fake server; one iteration is about 650
       two-qubit gates on `ibm_fez`)
-- [ ] First real-QPU result (Bruno runs it: it spends QPU time)
+- [x] First real-QPU result (2026-12-19, `ibm_fez`): no Grover signal, the
+      output is noise biased towards 0 ([results](#first-real-qpu-result-2026-12-19))
 - [ ] Phase 2: cost accounting against classical approaches
 - [ ] Phase 3: noise and real hardware
 - [ ] Phase 4: generated circuits for larger rule sets
@@ -260,6 +261,65 @@ Answer the README question with numbers, not intuition.
   already runs `find_inputs` correctly for every rule (no noise, no QPU time);
   a real device uses QPU minutes. Multi-controlled gates expand into many
   two-qubit gates, so expect the oracle depth to dominate the noise.
+
+### First real-QPU result (2026-12-19)
+
+`python examples/run_on_ibm.py --rule 3 --iterations 1 --shots 1000` on
+`ibm_fez`: one job, rule 3, one Grover iteration. The circuit is about 650
+two-qubit gates on 11 qubits (counted on the bridge's fake server).
+
+| Input | Ideal | Measured | | Input | Ideal | Measured |
+|---|---|---|---|---|---|---|
+| `0000` | 0.035 | 0.088 | | `1000` | 0.035 | 0.087 |
+| `0001` | 0.035 | 0.052 | | `1001` | 0.035 | 0.056 |
+| **`0010`** (match) | **0.473** | **0.077** | | `1010` | 0.035 | 0.058 |
+| `0011` | 0.035 | 0.063 | | `1011` | 0.035 | 0.050 |
+| `0100` | 0.035 | 0.086 | | `1100` | 0.035 | 0.068 |
+| `0101` | 0.035 | 0.050 | | `1101` | 0.035 | 0.038 |
+| `0110` | 0.035 | 0.073 | | `1110` | 0.035 | 0.055 |
+| `0111` | 0.035 | 0.054 | | `1111` | 0.035 | 0.045 |
+
+**What the numbers show.**
+
+- **No Grover signal.** The match got 0.077 against 0.0625 for pure chance
+  (1/16), and it ranks only 4th of 16: `0000`, `1000` and `0100` scored
+  higher, and none of them hits rule 3.
+- **The output is biased towards 0.** The fewer 1-bits an input has, the more
+  often it came out: on average 0.088 with no 1-bit, 0.075 with one, 0.061
+  with two, 0.049 with three, 0.045 with four. `0010` has one 1-bit, and its
+  0.077 is what that bias alone predicts. So even its small excess over
+  chance (1.9 standard deviations) is not amplification.
+- **Not uniform, but close to it.** A chi-square test against uniform gives
+  58.8 (15 degrees of freedom, 5% threshold 25.0). The total variation
+  distance is 0.10 from uniform and 0.40 from the ideal. Qubit 2 should read 1
+  about 72% of the time; it read 1 48% of the time.
+
+**Interpretation (not measured).** One Grover iteration is about 650
+two-qubit gates on this chip, and the interference Grover needs does not
+survive them. The bias towards 0 fits qubits decaying from |1> to |0> during
+the long circuit, or a readout error that favours 0. This run cannot tell
+those two apart.
+
+**What it means for the project question.** At this size, on today's
+hardware, the classical lookup wins outright: the quantum answer cannot be
+read at all, at any cost.
+
+**Possible next steps, not decided.** Whether any of them is worth doing is
+open.
+
+- **A shallower circuit.** The oracle computes all 5 rule flags, flips a
+  phase, then uncomputes them, so the circuit is built twice. A phase oracle
+  written directly for one rule may need far fewer gates. The fake server
+  counts the two-qubit gates of any variant for free, so this can be judged
+  before spending QPU time.
+- **Readout calibration.** Two small jobs that prepare `0000` and `1111` and
+  measure them at once. If they come back mostly right, the bias comes from
+  the long circuit, not from readout.
+- **Reproduce it on a simulator** with a noise model (depolarizing noise on
+  two-qubit gates plus decay), for free.
+- **Stop here on hardware.** The result already answers the question for
+  N = 16. Phase 2 (cost on paper) and Phase 4 (larger tables) do not need
+  hardware.
 
 ## Phase 4: larger rule sets
 

@@ -23,7 +23,7 @@ the quantum idea behind each step.
 |---|---|---|
 | Decision tables | **one** hand-written 5-rule table ([below](#the-table-today)) | any small first-match table, declared as data, with the circuit generated from it |
 | Reverse search | `find_inputs(rule)` with Grover, checked on the simulators | the same for every generated table |
-| Hardware | runs on IBM through [qasm3-qpu-bridge](https://github.com/brunopacheco1/qasm3-qpu-bridge); checked against its fake IBM server, no real-QPU result yet | measured results on real devices |
+| Hardware | runs on IBM through [qasm3-qpu-bridge](https://github.com/brunopacheco1/qasm3-qpu-bridge); first real-QPU run (2026-12-19, `ibm_fez`): no Grover signal, the output is noise ([details](docs/implementation-plan.md#first-real-qpu-result-2026-12-19)) | measured results on real devices |
 | Cost | not measured yet | oracle calls, gate counts and run time against a classical lookup, as N grows |
 
 Phases, steps and checkpoints: [docs/implementation-plan.md](docs/implementation-plan.md).
@@ -99,8 +99,10 @@ further jobs. IBM accepts 5 jobs per minute and the bridge does not retry.
 about **650 two-qubit gates** on 11 qubits, 1,400 for two and 2,100 for three
 (measured on the bridge's fake server, 2026-12-19). For scale, the bridge
 reports that a 40-qubit GHZ chain, with 39 two-qubit gates, gave the right
-answer in only 10% to 17% of shots. So a result close to pure chance (1/16 per
-input) is likely. How far the matches rise above it is the measurement.
+answer in only 10% to 17% of shots. The first real run confirmed it: on
+2026-12-19 the match for rule 3 got 0.077 against 0.0625 for pure chance and
+0.473 ideal, which is not a signal. Numbers and interpretation:
+[implementation plan, Phase 3](docs/implementation-plan.md#first-real-qpu-result-2026-12-19).
 
 ## Layout
 
